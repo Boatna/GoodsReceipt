@@ -309,7 +309,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.6); curs
   color: var(--text);
   font-family: 'Sarabun', sans-serif;
   font-size: 15px;
+  selector {
   -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+}
 }
 .emp-search-box input::placeholder { color: var(--muted); }
 
