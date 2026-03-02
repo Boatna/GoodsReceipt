@@ -8,14 +8,15 @@
 /* ════════════════════════════════════════
    State
 ════════════════════════════════════════ */
-let allEmployees    = [];   // [{id, name}]
+let allEmployees     = [];   // [{id, name}]
 let selectedEmployee = null;
-let photoBase64     = '';
-let camStream       = null;
-let hasSig          = false;
-let isDrawing       = false;
+let photoBase64      = '';
+let camStream        = null;
+let hasSig           = false;
+let isDrawing        = false;
 let lastX = 0, lastY = 0;
 let sigCtx;
+let itemRowCount     = 0;    // running counter for unique IDs
 
 /* ════════════════════════════════════════
    Init
@@ -23,6 +24,7 @@ let sigCtx;
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('date').value = todayStr();
   initConnectionCheck();
+  initItemList();
   initSearch();
   initPhotoTabs();
   initWebcam();
@@ -64,42 +66,80 @@ async function initConnectionCheck() {
 /* ════════════════════════════════════════
    Employee Search
 ════════════════════════════════════════ */
+
+// Avatar color palette (gradient pairs)
+const AVATAR_COLORS = [
+  ['#4f8ef7','#2c5fc2'], ['#f0a040','#c07020'],
+  ['#34c98c','#1a8f60'], ['#f05060','#b02030'],
+  ['#a060f0','#7030c0'], ['#20c0d0','#107090'],
+];
+
+function getAvatarGrad(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = ((h * 31) + str.charCodeAt(i)) >>> 0;
+  const [c1, c2] = AVATAR_COLORS[h % AVATAR_COLORS.length];
+  return `background:linear-gradient(135deg,${c1},${c2})`;
+}
+
+function getInitials(name, id) {
+  if (!name) return (id || '??').slice(0, 2).toUpperCase();
+  const parts = name.trim().split(/\s+/);
+  return parts.length >= 2
+    ? (parts[0][0] + parts[1][0]).toUpperCase()
+    : name.slice(0, 2).toUpperCase();
+}
+
+let currentHits = [];
+
 function initSearch() {
   const input    = document.getElementById('receiverSearch');
   const dropdown = document.getElementById('searchDropdown');
 
   input.addEventListener('input', function () {
     const q = this.value.trim().toLowerCase();
-    if (!q) { dropdown.classList.remove('open'); return; }
+    if (!q) { dropdown.classList.remove('open'); currentHits = []; return; }
 
-    const hits = allEmployees.filter(e =>
+    currentHits = allEmployees.filter(e =>
       e.id.toLowerCase().includes(q) || e.name.toLowerCase().includes(q)
     );
 
-    if (!hits.length) {
-      dropdown.innerHTML = `<div class="s-empty">ไม่พบข้อมูล "${this.value}"</div>`;
-    } else {
-      dropdown.innerHTML = hits.map((e, i) => {
-        const hl = str => {
-          const idx = str.toLowerCase().indexOf(q);
-          if (idx === -1) return escHtml(str);
-          return escHtml(str.slice(0, idx))
-            + `<mark>${escHtml(str.slice(idx, idx + q.length))}</mark>`
-            + escHtml(str.slice(idx + q.length));
-        };
-        return `<div class="s-item" data-i="${i}">
-          <span class="s-item-id">${hl(e.id)}</span>
-          <span class="s-item-name">${hl(e.name)}</span>
+    if (!currentHits.length) {
+      dropdown.innerHTML = `
+        <div class="emp-empty">
+          <div class="emp-empty-icon">🔍</div>
+          <div>ไม่พบ "<strong>${escHtml(this.value)}</strong>"</div>
         </div>`;
-      }).join('');
+    } else {
+      const hl = str => {
+        const idx = str.toLowerCase().indexOf(q);
+        if (idx === -1) return escHtml(str);
+        return escHtml(str.slice(0, idx))
+          + `<mark>${escHtml(str.slice(idx, idx + q.length))}</mark>`
+          + escHtml(str.slice(idx + q.length));
+      };
 
-      dropdown.querySelectorAll('.s-item').forEach(el => {
+      dropdown.innerHTML = currentHits.map((e, i) => `
+        <div class="emp-row" data-i="${i}">
+          <div class="emp-row-avatar" style="${getAvatarGrad(e.name||e.id)}">${getInitials(e.name,e.id)}</div>
+          <div class="emp-row-info">
+            <div class="emp-row-name">${hl(e.name)}</div>
+            <div class="emp-row-id">${hl(e.id)}</div>
+          </div>
+          <div class="emp-row-arrow">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </div>
+        </div>`).join('');
+
+      dropdown.querySelectorAll('.emp-row').forEach(el => {
         el.addEventListener('mousedown', ev => {
           ev.preventDefault();
-          selectEmployee(hits[+el.dataset.i]);
+          selectEmployee(currentHits[+el.dataset.i]);
         });
       });
     }
+
+    dropdown.style.maxHeight = Math.min(currentHits.length, 5) * 62 + 'px';
+    dropdown.style.overflowY = currentHits.length > 5 ? 'auto' : 'hidden';
     dropdown.classList.add('open');
   });
 
@@ -108,29 +148,29 @@ function initSearch() {
   );
 
   input.addEventListener('keydown', e => {
-    const items = [...dropdown.querySelectorAll('.s-item')];
-    const active = dropdown.querySelector('.s-item.active');
+    if (!dropdown.classList.contains('open')) return;
+    const items  = [...dropdown.querySelectorAll('.emp-row')];
+    const active = dropdown.querySelector('.emp-row.active');
     let idx = items.indexOf(active);
 
-    if (e.key === 'ArrowDown') { e.preventDefault(); idx = Math.min(idx + 1, items.length - 1); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); idx = Math.max(idx - 1, 0); }
-    else if (e.key === 'Enter' && active) {
-      const q = input.value.trim().toLowerCase();
-      const hits = allEmployees.filter(em =>
-        em.id.toLowerCase().includes(q) || em.name.toLowerCase().includes(q)
-      );
-      selectEmployee(hits[+active.dataset.i]);
+    if      (e.key === 'ArrowDown')  { e.preventDefault(); idx = Math.min(idx + 1, items.length - 1); }
+    else if (e.key === 'ArrowUp')    { e.preventDefault(); idx = Math.max(idx - 1, 0); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = active || items[0];
+      if (target) selectEmployee(currentHits[+target.dataset.i]);
       return;
     } else if (e.key === 'Escape') { dropdown.classList.remove('open'); return; }
+    else return;
 
     items.forEach(it => it.classList.remove('active'));
-    if (items[idx]) items[idx].classList.add('active');
+    if (items[idx]) { items[idx].classList.add('active'); items[idx].scrollIntoView({ block: 'nearest' }); }
   });
 
   document.getElementById('badgeClear').addEventListener('click', () => {
     selectedEmployee = null;
     input.value = '';
-    input.style.display = '';
+    document.getElementById('empSearchBox').style.display = '';
     document.getElementById('selectedBadge').classList.remove('show');
     input.focus();
   });
@@ -138,10 +178,16 @@ function initSearch() {
 
 function selectEmployee(emp) {
   selectedEmployee = emp;
-  const input = document.getElementById('receiverSearch');
-  input.value = '';
-  input.style.display = 'none';
+  document.getElementById('receiverSearch').value = '';
   document.getElementById('searchDropdown').classList.remove('open');
+  currentHits = [];
+
+  // hide search, show selected card
+  document.getElementById('empSearchBox').style.display = 'none';
+
+  const av = document.getElementById('selectedAvatar');
+  av.textContent  = getInitials(emp.name, emp.id);
+  av.style.cssText = getAvatarGrad(emp.name || emp.id);
   document.getElementById('badgeId').textContent   = emp.id;
   document.getElementById('badgeName').textContent = emp.name;
   document.getElementById('selectedBadge').classList.add('show');
@@ -321,51 +367,125 @@ function clearSig() {
 }
 
 /* ════════════════════════════════════════
+   Item List (multi-item)
+════════════════════════════════════════ */
+function initItemList() {
+  addItemRow(); // start with 1 row
+  document.getElementById('btnAddItem').addEventListener('click', addItemRow);
+}
+
+function addItemRow() {
+  itemRowCount++;
+  const list = document.getElementById('itemsList');
+  const idx  = list.children.length + 1;
+
+  const row = document.createElement('div');
+  row.className   = 'item-row';
+  row.dataset.num = `#${idx}`;
+  row.dataset.id  = itemRowCount;
+  row.innerHTML = `
+    <input type="text" class="item-name" placeholder="ชื่อสินค้า / Item Name" autocomplete="off">
+    <div class="item-divider"></div>
+    <div class="item-qty-wrap">
+      <input type="number" class="item-qty" placeholder="0" min="1" style="width:72px">
+      <span class="item-qty-unit">ชิ้น</span>
+    </div>
+    <button class="btn-item-del" type="button" title="ลบรายการ" ${idx === 1 ? 'disabled' : ''}>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6"/>
+        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+        <path d="M10 11v6M14 11v6"/>
+        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+      </svg>
+    </button>`;
+
+  row.querySelector('.btn-item-del').addEventListener('click', () => removeItemRow(row));
+  list.appendChild(row);
+  updateItemNumbers();
+
+  // focus new row's name field
+  row.querySelector('.item-name').focus();
+}
+
+function removeItemRow(row) {
+  const list = document.getElementById('itemsList');
+  if (list.children.length <= 1) return;
+  row.style.animation = 'rowOut .15s ease forwards';
+  setTimeout(() => { row.remove(); updateItemNumbers(); }, 150);
+}
+
+function updateItemNumbers() {
+  const list = document.getElementById('itemsList');
+  const rows = list.querySelectorAll('.item-row');
+  rows.forEach((r, i) => {
+    r.dataset.num = `#${i + 1}`;
+    const delBtn = r.querySelector('.btn-item-del');
+    if (delBtn) delBtn.disabled = (rows.length === 1);
+  });
+  const count = rows.length;
+  document.getElementById('itemsCount').textContent = `${count} รายการ`;
+}
+
+function getItems() {
+  const rows = document.getElementById('itemsList').querySelectorAll('.item-row');
+  const items = [];
+  rows.forEach((row, i) => {
+    const name = row.querySelector('.item-name').value.trim();
+    const qty  = row.querySelector('.item-qty').value.trim();
+    items.push({ index: i + 1, name, qty: +qty });
+  });
+  return items;
+}
+
+/* ════════════════════════════════════════
    Submit
 ════════════════════════════════════════ */
 async function handleSubmit() {
   const date     = document.getElementById('date').value.trim();
   const poNumber = document.getElementById('poNumber').value.trim();
-  const itemName = document.getElementById('itemName').value.trim();
-  const qty      = document.getElementById('quantity').value.trim();
+  const items    = getItems();
 
-  if (!date)              return showToast('กรุณาระบุวันที่', 'error');
-  if (!poNumber)          return showToast('กรุณาระบุ PO Number', 'error');
-  if (!itemName)          return showToast('กรุณาระบุชื่อสินค้า', 'error');
-  if (!qty || +qty < 1)   return showToast('กรุณาระบุจำนวนที่ถูกต้อง', 'error');
-  if (!selectedEmployee)  return showToast('กรุณาเลือกผู้รับสินค้า', 'error');
-  if (!hasSig)            return showToast('กรุณาเซ็นลายเซ็น', 'error');
+  if (!date)             return showToast('กรุณาระบุวันที่', 'error');
+  if (!poNumber)         return showToast('กรุณาระบุ PO Number', 'error');
+  if (!selectedEmployee) return showToast('กรุณาเลือกผู้รับสินค้า', 'error');
+  if (!hasSig)           return showToast('กรุณาเซ็นลายเซ็น', 'error');
+
+  // Validate all item rows
+  for (const item of items) {
+    if (!item.name) return showToast(`รายการ #${item.index}: กรุณาระบุชื่อสินค้า`, 'error');
+    if (!item.qty || item.qty < 1) return showToast(`รายการ #${item.index}: กรุณาระบุจำนวน`, 'error');
+  }
 
   // Loading state
   const btn   = document.getElementById('submitBtn');
   const label = document.getElementById('submitLabel');
-  const icon  = document.getElementById('submitIcon');
-  btn.disabled  = true;
-  icon.outerHTML = '<span class="spinner" id="submitIcon"></span>';
-  label.textContent = 'กำลังบันทึก…';
+  btn.disabled = true;
+  document.getElementById('submitIcon').outerHTML = '<span class="spinner" id="submitIcon"></span>';
+  label.textContent = `กำลังบันทึก ${items.length} รายการ…`;
+
+  const sigBase64 = document.getElementById('sigCanvas').toDataURL('image/png');
 
   const payload = {
-    action:          'submit',
+    action:         'submit',
     date,
     poNumber,
-    itemName,
-    quantity:         +qty,
-    receiverId:       selectedEmployee.id,
-    receiverName:     selectedEmployee.name,
+    items,                       // [{index, name, qty}]
+    receiverId:     selectedEmployee.id,
+    receiverName:   selectedEmployee.name,
     photoBase64,
-    signatureBase64:  document.getElementById('sigCanvas').toDataURL('image/png'),
+    signatureBase64: sigBase64,
   };
 
   try {
     const res    = await fetch(CONFIG.SCRIPT_URL, {
       method:  'POST',
-      headers: { 'Content-Type': 'text/plain' },  // avoid CORS preflight
+      headers: { 'Content-Type': 'text/plain' },
       body:    JSON.stringify(payload),
     });
     const result = await res.json();
 
     if (result.status === 'ok') {
-      showToast('✅ บันทึกข้อมูลสำเร็จ!', 'success');
+      showToast(`✅ บันทึก ${items.length} รายการสำเร็จ!`, 'success');
       resetForm();
     } else {
       showToast('❌ ' + (result.message || 'เกิดข้อผิดพลาด'), 'error');
@@ -375,7 +495,6 @@ async function handleSubmit() {
     showToast('❌ เชื่อมต่อ Server ไม่ได้', 'error');
   }
 
-  // Restore button
   btn.disabled = false;
   document.getElementById('submitIcon').outerHTML = `<svg id="submitIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`;
   label.textContent = 'บันทึกข้อมูล';
@@ -384,11 +503,15 @@ async function handleSubmit() {
 function resetForm() {
   document.getElementById('date').value     = todayStr();
   document.getElementById('poNumber').value = '';
-  document.getElementById('itemName').value = '';
-  document.getElementById('quantity').value = '';
+
+  // Reset item list to 1 empty row
+  document.getElementById('itemsList').innerHTML = '';
+  itemRowCount = 0;
+  addItemRow();
+
   selectedEmployee = null;
-  const input = document.getElementById('receiverSearch');
-  input.value = ''; input.style.display = '';
+  document.getElementById('receiverSearch').value = '';
+  document.getElementById('empSearchBox').style.display = '';
   document.getElementById('selectedBadge').classList.remove('show');
   clearPhoto();
   clearSig();

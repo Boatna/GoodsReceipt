@@ -309,11 +309,8 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.6); curs
   color: var(--text);
   font-family: 'Sarabun', sans-serif;
   font-size: 15px;
-  selector {
   -webkit-appearance: none;
-  -moz-appearance: none;
   appearance: none;
-}
 }
 .emp-search-box input::placeholder { color: var(--muted); }
 
@@ -484,4 +481,183 @@ mark {
   background: rgba(52,201,140,.1);
   border-color: var(--success);
   color: var(--success);
+}
+
+/* ════════════════════════════════
+   Multi-Item List
+════════════════════════════════ */
+
+.items-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.items-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: .4px;
+  text-transform: uppercase;
+}
+.items-count {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--accent);
+  background: rgba(79,142,247,.12);
+  border: 1px solid rgba(79,142,247,.25);
+  padding: 2px 9px;
+  border-radius: 100px;
+}
+
+/* Item list container */
+.items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Single item row */
+.item-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  background: var(--surface2);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  transition: border-color .15s, box-shadow .15s;
+  animation: rowIn .18s ease;
+  position: relative;
+}
+@keyframes rowIn {
+  from { opacity: 0; transform: translateY(-6px) scale(.98); }
+  to   { opacity: 1; transform: translateY(0)   scale(1);   }
+}
+.item-row:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(79,142,247,.1);
+}
+
+/* Row number badge */
+.item-row::before {
+  content: attr(data-num);
+  position: absolute;
+  top: -9px;
+  left: 10px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  padding: 0 6px;
+  border-radius: 4px;
+  line-height: 1.8;
+}
+
+.item-row input[type="text"],
+.item-row input[type="number"] {
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  font-size: 15px;
+  box-shadow: none;
+}
+.item-row input[type="text"]:focus,
+.item-row input[type="number"]:focus {
+  border: none;
+  box-shadow: none;
+}
+
+/* Divider between name and qty */
+.item-divider {
+  width: 1px;
+  height: 28px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.item-qty-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.item-qty-wrap input[type="number"] {
+  width: 72px;
+  text-align: center;
+}
+.item-qty-unit {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+/* Delete button */
+.btn-item-del {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: .15s;
+  flex-shrink: 0;
+}
+.btn-item-del:hover:not(:disabled) {
+  border-color: var(--error);
+  color: var(--error);
+  background: rgba(240,80,96,.08);
+}
+.btn-item-del:disabled {
+  opacity: .25;
+  cursor: not-allowed;
+}
+
+/* Add item button */
+.btn-add-item {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px;
+  background: none;
+  border: 1.5px dashed var(--border2);
+  border-radius: 10px;
+  color: var(--muted);
+  font-family: 'Sarabun', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: .2s;
+}
+.btn-add-item:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(79,142,247,.05);
+}
+
+/* Item summary strip (shown in review before submit) */
+.items-summary {
+  margin-top: 6px;
+  padding: 10px 14px;
+  background: rgba(79,142,247,.06);
+  border: 1px solid rgba(79,142,247,.15);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  display: none;
+}
+.items-summary.show { display: block; }
+
+@keyframes rowOut {
+  to { opacity: 0; transform: translateX(12px) scale(.97); max-height: 0; }
 }
